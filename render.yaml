@@ -1,0 +1,8 @@
+# Render Blueprint: New → Blueprint → pick this repo to deploy the API.
+services:
+  - type: web
+    name: gridsense-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    plan: starter  # torch + pandapower need more than the free tier's 512 MB RAM
