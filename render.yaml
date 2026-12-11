@@ -5,4 +5,4 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
-    plan: starter  # torch + pandapower need more than the free tier's 512 MB RAM
+    plan: free  # backend uses ~350 MB RAM, fits the 512 MB free tier

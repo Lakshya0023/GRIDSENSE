@@ -379,6 +379,8 @@ The frontend (Vercel) proxies every `/api/*` request to the FastAPI backend, whi
 
 Redeploy after setting it — the proxy target is read at build time. Without it the live site shows the *"Backend unreachable — displaying mock demo data"* banner.
 
+> On Render's free plan the API sleeps after 15 minutes without traffic; the first request after that takes about a minute while it wakes, and the site shows demo data until then.
+
 <br/>
 
 ## ✦ API Reference
