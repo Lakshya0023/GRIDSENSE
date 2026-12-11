@@ -366,6 +366,23 @@ npm run dev -- --port 3000
 
 <br/>
 
+## ✦ Deployment
+
+The frontend (Vercel) proxies every `/api/*` request to the FastAPI backend, which must be hosted separately.
+
+1. **Backend:** deploy the root `Dockerfile` (Render: New → Blueprint, which reads `render.yaml`; Hugging Face Spaces, Railway or Fly.io also work). Check that `https://<api-host>/api/health` returns `"status":"online"`.
+2. **Frontend:** in Vercel → Project → Settings → Environment Variables, set:
+
+| Variable | Example | Purpose |
+|:---|:---|:---|
+| `BACKEND_URL` | `https://gridsense-api.onrender.com` | Target of the `/api/*` proxy. Defaults to `http://127.0.0.1:8000` for local dev. |
+
+Redeploy after setting it — the proxy target is read at build time. Without it the live site shows the *"Backend unreachable — displaying mock demo data"* banner.
+
+> On Render's free plan the API sleeps after 15 minutes without traffic; the first request after that takes about a minute while it wakes, and the site shows demo data until then.
+
+<br/>
+
 ## ✦ API Reference
 
 <div align="center">
