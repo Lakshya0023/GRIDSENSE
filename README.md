@@ -722,7 +722,7 @@ Issues and pull requests are welcome.
 
 ## ✦ License
 
-Released under the **MIT License**.
+Released under the **MIT License**. See [`LICENSE`](LICENSE).
 
 <br/>
 
