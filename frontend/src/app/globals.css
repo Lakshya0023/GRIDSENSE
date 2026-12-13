@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Wide and tall enough for the hero brand to float over the globe without
+   colliding with the headline (see components/home/Hero.tsx). */
+@custom-variant hero-float (@media (min-width: 1024px) and (min-height: 760px));
+
 @theme {
   /* GridSense national-grid intelligence system.
      Surfaces are neutral charcoal — a plaster/concrete material, not a hue.
