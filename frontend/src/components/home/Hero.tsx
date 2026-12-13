@@ -46,13 +46,11 @@ export function Hero() {
           banding between the stats block and the sections below it. */}
       <div className="gs-landing-grain absolute inset-0 z-[3] pointer-events-none" aria-hidden="true" />
 
-      <motion.div className="pointer-events-none absolute inset-0 z-20" style={reduceMotion ? undefined : { y: brandY, opacity: brandOpacity }}>
-      <div className="gs-globe-brand absolute left-1/2 top-[26%] w-fit -translate-x-1/2 -translate-y-1/2 text-center" aria-label="GridSense">
-        <img src="/gridsense-mark.svg" alt="" className="mx-auto mb-2.5 h-10 w-10 rounded-xl shadow-[0_0_28px_rgba(34,211,238,.34)] sm:h-11 sm:w-11" />
-        <span className="gs-globe-brand-kicker">National grid intelligence</span>
-        <span className="gs-globe-brand-title">GridSense</span>
-        <span className="gs-globe-brand-rule" />
-      </div>
+      {/* On large, tall screens the brand floats over the globe. On phones and
+          short laptop screens the headline grows up into a fixed-position brand,
+          so there the brand sits in the copy column instead. */}
+      <motion.div className="pointer-events-none absolute inset-0 z-20 hidden hero-float:block" style={reduceMotion ? undefined : { y: brandY, opacity: brandOpacity }}>
+        <GlobeBrand className="absolute left-1/2 top-[26%] w-fit -translate-x-1/2 -translate-y-1/2" />
       </motion.div>
 
       <motion.div
@@ -60,6 +58,7 @@ export function Hero() {
         style={reduceMotion ? undefined : { y: contentY, opacity: contentOpacity, filter: contentBlur }}
       >
         <motion.div className="max-w-[54rem]" initial={reduceMotion ? false : { opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ ...heroTransition, delay: 0.1 }}>
+          <GlobeBrand className="mb-10 hero-float:hidden" />
           <p className="mb-5 flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-gs-cyan-300"><Radio className="h-3.5 w-3.5" strokeWidth={1.8} /> Cascade prediction · live telemetry</p>
           <h1 className="gs-landing-title gs-display max-w-[54rem] text-[clamp(2.9rem,5vw,5.2rem)] font-bold uppercase leading-[0.9] tracking-[-0.065em]">Stop the cascade<br />before it starts.</h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-gs-text-secondary sm:text-lg">One failing transformer can take a region down. GridSense predicts where it spreads — and how long you have to act.</p>
@@ -77,6 +76,17 @@ export function Hero() {
         </motion.aside>
       </motion.div>
     </section>
+  );
+}
+
+function GlobeBrand({ className = "" }: { className?: string }) {
+  return (
+    <div className={`gs-globe-brand text-center ${className}`} aria-label="GridSense">
+      <img src="/gridsense-mark.svg" alt="" className="mx-auto mb-2.5 h-10 w-10 rounded-xl shadow-[0_0_28px_rgba(34,211,238,.34)] sm:h-11 sm:w-11" />
+      <span className="gs-globe-brand-kicker">National grid intelligence</span>
+      <span className="gs-globe-brand-title">GridSense</span>
+      <span className="gs-globe-brand-rule" />
+    </div>
   );
 }
 
