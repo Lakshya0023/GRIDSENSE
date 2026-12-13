@@ -397,7 +397,7 @@ async def upload_custom_dataset(request: Request):
 @app.get("/api/health")
 def health_check():
     """Health status and model loading confirmation."""
-    has_weights = os.path.exists(os.path.join(ROOT_DIR, "ml", "trained_models", "gridsense_gnn.pt")) or os.path.exists(os.path.join(ROOT_DIR, "models", "gridsense_gnn.pt"))
+    has_weights = predictor.weights_loaded
     return {
         "status": "online",
         "system": "GridSense Power-Grid Cascade AI",

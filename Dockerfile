@@ -4,10 +4,9 @@ FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 
-# CPU-only PyTorch first: the default wheel pulls in ~2 GB of CUDA libraries.
-RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4.0"
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# No PyTorch: the API runs the GNN in NumPy, which keeps it under 512 MB of RAM.
+COPY requirements-api.txt .
+RUN pip install -r requirements-api.txt
 
 COPY backend ./backend
 COPY src_india_assets.py schema.json ./
