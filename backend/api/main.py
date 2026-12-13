@@ -119,6 +119,7 @@ METRICS_JSON = os.path.join(ROOT_DIR, "ml", "results", "metrics.json")
 SYNTHETIC_GRID_JSON = os.path.join(DATASET_DIR, "india_synthetic_demo_grid.json")
 ALERT_WORKFLOW_JSON = os.path.join(ROOT_DIR, "results", "alert_workflow.json")
 ALERT_LOCK = Lock()
+ENRICHMENT_LOCK = Lock()
 GRID_OVERRIDES_JSON = os.path.join(ROOT_DIR, "results", "grid_node_overrides.json")
 GRID_OVERRIDE_LOCK = Lock()
 LIVE_TELEMETRY_EPOCH = datetime.now(timezone.utc).timestamp()
@@ -128,11 +129,21 @@ CACHED_GRID_NODES: List[Dict[str, Any]] = []
 CACHED_GRID_EDGES: List[Dict[str, Any]] = []
 SCENARIOS_CACHE: List[Dict[str, Any]] = []
 CITIES_CACHE: List[Dict[str, Any]] = []
-OPERATIONS_CACHE: List[Dict[str, Any]] = []
-TELEMETRY_CACHE: List[Dict[str, Any]] = []
-OPTIMIZATION_CACHE: List[Dict[str, Any]] = []
+# Memory note: the API runs on Render's 512 MB free plan. Turning a whole CSV
+# into a list of Python dicts costs 10-20x the file size, so the large demo
+# tables below are kept compact (pandas frames, or only the rows and fields an
+# endpoint returns) and converted to dicts per request.
+OPERATIONS_BY_SCENARIO: Dict[str, Dict[str, Any]] = {}
+TELEMETRY_FRAME: Optional[pd.DataFrame] = None
+TELEMETRY_ROWS_BY_SCENARIO: Dict[str, Any] = {}
 FULL_NODE_LOOKUP: Dict[str, Dict[str, Any]] = {}
-ASSET_PROFILES_CACHE: List[Dict[str, Any]] = []
+# Only the transformer rows of synthetic_asset_profiles.csv, and only the
+# fields /api/realtime/transformers reads, in file order.
+TRANSFORMER_PROFILES: List[Dict[str, Any]] = []
+TRANSFORMER_PROFILE_FIELDS = ["asset_id", "city", "state", "lat", "lon", "voltage_kv", "base_load_pct", "ambient_temp_c"]
+# The alert audit log is rewritten on every /api/alerts/sync (every 2 s while
+# the Operations page is open); cap it so it cannot grow without bound.
+MAX_STORED_ALERTS = 500
 
 def _read_grid_overrides() -> Dict[str, Dict[str, float]]:
     try:
@@ -199,6 +210,10 @@ def _read_alerts() -> Dict[str, Dict[str, Any]]:
         return {}
 
 def _write_alerts(alerts: Dict[str, Dict[str, Any]]) -> None:
+    if len(alerts) > MAX_STORED_ALERTS:
+        newest = sorted(alerts.items(), key=lambda item: str(item[1].get("updated_at", "")), reverse=True)[:MAX_STORED_ALERTS]
+        alerts.clear()
+        alerts.update(newest)
     os.makedirs(os.path.dirname(ALERT_WORKFLOW_JSON), exist_ok=True)
     temporary = f"{ALERT_WORKFLOW_JSON}.tmp"
     with open(temporary, "w", encoding="utf-8") as file:
@@ -311,15 +326,39 @@ def _custom_dataset_grid(contents: bytes, filename: str) -> Dict[str, Any]:
     total_load = sum(node["features"]["capacity_mva"] * node["features"]["load_pct"] / 100 for node in nodes)
     return {"grid_state": {"timestamp": pd.Timestamp.now().isoformat(), "grid_id": f"custom-{os.path.splitext(filename)[0]}", "nodes": nodes, "edges": edges, "overall_health_pct": 100.0, "total_load_mw": round(total_load, 2), "total_capacity_mw": round(total_capacity, 2), "regional_health": {}}, "summary": {"filename": filename, "row_count": len(nodes), "edge_count": len(edges), "column_mapping": column_map, "note": "Rows are connected in file order when no topology is supplied."}}
 
+def _records(frame: pd.DataFrame) -> List[Dict[str, Any]]:
+    """DataFrame rows as dicts with missing values as None (JSON null)."""
+    return frame.where(pd.notna(frame), None).to_dict(orient="records")
+
 def load_operational_enrichment():
-    """Lazy-load the deterministic synthetic demo records used by the explorer."""
-    global OPERATIONS_CACHE, TELEMETRY_CACHE, OPTIMIZATION_CACHE
-    if not OPERATIONS_CACHE and os.path.exists(OPERATIONS_CSV):
-        OPERATIONS_CACHE = pd.read_csv(OPERATIONS_CSV).where(lambda d: pd.notna(d), None).to_dict(orient="records")
-    if not TELEMETRY_CACHE and os.path.exists(TELEMETRY_CSV):
-        TELEMETRY_CACHE = pd.read_csv(TELEMETRY_CSV).where(lambda d: pd.notna(d), None).to_dict(orient="records")
-    if not OPTIMIZATION_CACHE and os.path.exists(OPTIMIZATION_CSV):
-        OPTIMIZATION_CACHE = pd.read_csv(OPTIMIZATION_CSV).where(lambda d: pd.notna(d), None).to_dict(orient="records")
+    """Lazy-load the deterministic synthetic demo records used by the explorer.
+
+    The 120,000-row telemetry table stays a DataFrame (with an index of row
+    positions per scenario); only the ~24 rows of the requested scenario are
+    turned into dicts. As a list of dicts it cost about 80 MB.
+    """
+    global OPERATIONS_BY_SCENARIO, TELEMETRY_FRAME, TELEMETRY_ROWS_BY_SCENARIO
+    with ENRICHMENT_LOCK:
+        if not OPERATIONS_BY_SCENARIO and os.path.exists(OPERATIONS_CSV):
+            by_scenario: Dict[str, Dict[str, Any]] = {}
+            for row in _records(pd.read_csv(OPERATIONS_CSV)):
+                by_scenario.setdefault(row.get("scenario_id"), row)  # first match, as before
+            OPERATIONS_BY_SCENARIO = by_scenario
+        if TELEMETRY_FRAME is None and os.path.exists(TELEMETRY_CSV):
+            frame = pd.read_csv(TELEMETRY_CSV)
+            for column in ("scenario_id", "initiating_node", "breaker_state"):
+                if column in frame.columns:
+                    frame[column] = frame[column].astype("category")
+            TELEMETRY_ROWS_BY_SCENARIO = frame.groupby("scenario_id", observed=True, sort=False).indices
+            TELEMETRY_FRAME = frame
+
+def telemetry_for_scenario(scenario_id: str) -> List[Dict[str, Any]]:
+    load_operational_enrichment()
+    rows = TELEMETRY_ROWS_BY_SCENARIO.get(scenario_id)
+    if TELEMETRY_FRAME is None or rows is None:
+        return []
+    subset = TELEMETRY_FRAME.iloc[sorted(rows)]
+    return _records(subset.astype({c: "object" for c in subset.columns if isinstance(subset[c].dtype, pd.CategoricalDtype)}))
 
 def load_full_node_lookup():
     """Coordinates and asset types for drawing a condition's real dataset path."""
@@ -329,9 +368,13 @@ def load_full_node_lookup():
         FULL_NODE_LOOKUP = {row["id"]: row for row in node_df.where(pd.notna(node_df), None).to_dict(orient="records")}
 
 def load_asset_profiles():
-    global ASSET_PROFILES_CACHE
-    if not ASSET_PROFILES_CACHE and os.path.exists(ASSET_PROFILES_CSV):
-        ASSET_PROFILES_CACHE = pd.read_csv(ASSET_PROFILES_CSV).where(lambda d: pd.notna(d), None).to_dict(orient="records")
+    """Keep only what the live transformer feed reads (about 50 MB less than all 22,753 profiles)."""
+    global TRANSFORMER_PROFILES
+    with ENRICHMENT_LOCK:
+        if not TRANSFORMER_PROFILES and os.path.exists(ASSET_PROFILES_CSV):
+            profiles = pd.read_csv(ASSET_PROFILES_CSV)
+            transformers = profiles[profiles["asset_class"].astype(str) == "transformer"]
+            TRANSFORMER_PROFILES = _records(transformers[TRANSFORMER_PROFILE_FIELDS])
 
 def optimize_transformer_structure(condition: Dict[str, Any], telemetry: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Choose a topology from live condition metrics, rather than a static scenario label."""
@@ -875,8 +918,8 @@ def assess_dataset_condition(scenario_id: str):
 
     load_operational_enrichment()
     load_full_node_lookup()
-    operation = next((item for item in OPERATIONS_CACHE if item.get("scenario_id") == scenario_id), None)
-    telemetry = [item for item in TELEMETRY_CACHE if item.get("scenario_id") == scenario_id]
+    operation = OPERATIONS_BY_SCENARIO.get(scenario_id)
+    telemetry = telemetry_for_scenario(scenario_id)
     optimization = optimize_transformer_structure(scenario, telemetry)
     cascade_ids = [asset_id for asset_id in str(scenario.get("cascade_path") or "").split("|") if asset_id]
     cascade_path_assets = [
@@ -934,7 +977,7 @@ def get_realtime_transformers(limit: int = Query(12, ge=1, le=25)):
     condition = SCENARIOS_CACHE[refresh_index % len(SCENARIOS_CACHE)] if SCENARIOS_CACHE else {}
     condition_id = str(condition.get("scenario_id") or refresh_index)
     tick = now.timestamp() / 30.0
-    transformer_assets = [asset for asset in ASSET_PROFILES_CACHE if str(asset.get("asset_class")) == "transformer"]
+    transformer_assets = TRANSFORMER_PROFILES
     if not transformer_assets:
         return {"timestamp": now.isoformat(), "source": "simulated real-time telemetry", "condition_id": condition_id, "transformers": []}
     start = zlib.crc32(condition_id.encode()) % len(transformer_assets)
