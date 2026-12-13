@@ -1,30 +1,14 @@
-# GridSense Python Dependencies
+# GridSense Python Dependencies (local development, training and tests)
 # Install: pip install -r requirements.txt
 
-# ── Backend ──────────────────────────────────────────────────
-fastapi>=0.115.0
-uvicorn[standard]>=0.34.0
-pydantic>=2.0
+# Everything the API needs at runtime.
+-r requirements-api.txt
 
-# ── Simulation ───────────────────────────────────────────────
-pandapower>=2.14.0
-networkx>=3.3
-
-# ── ML ───────────────────────────────────────────────────────
+# ── Training ─────────────────────────────────────────────────
+# Only needed to train the GNN (scripts/train.py) and export it
+# (scripts/export_gnn_numpy.py). The deployed API does not import torch.
 torch>=2.4.0
 torch_geometric>=2.6.0
-numpy>=1.26
-scikit-learn>=1.5
-
-# ── Predictive maintenance (merged from the standalone PdM app) ──
-# Loads the NASA-RUL / Azure-anomaly / cascade-fault .pkl models and
-# subscribes to the plant telemetry MQTT feed.
-paho-mqtt>=2.1.0
-xgboost>=2.0.0
-joblib>=1.3.0
-
-# ── Utilities ────────────────────────────────────────────────
-pandas>=2.2
 
 # ── Test-only ────────────────────────────────────────────────
 # starlette.testclient refuses to import without httpx2; every API test

@@ -1,15 +1,19 @@
 """
 GridSense GNN Inference Engine:
-Loads trained PyTorch GNN model and performs real-time failure risk inference
-based on the authoritative India Cascade Dataset.
+Loads the trained GNN and performs real-time failure risk inference based on
+the authoritative India Cascade Dataset.
+
+Inference runs in NumPy (``ml.models.gnn_numpy``) so the API does not need
+PyTorch, which keeps it inside Render's 512 MB free-plan memory limit. The
+weights come from ``gridsense_gnn.npz``, exported from the PyTorch checkpoint
+by ``scripts/export_gnn_numpy.py``.
 """
 
 import os
 import json
 from typing import Dict, Any, Tuple, Optional
-import torch
 import numpy as np
-from ml.models.gnn import GridSenseGNN
+from ml.models.gnn_numpy import NumpyGridSenseGNN
 
 FEATURE_COLS = [
     'f_load_pct', 'f_temp_c', 'f_voltage_pu_proxy', 'f_capacity_mva', 'f_age_years',
@@ -19,25 +23,19 @@ FEATURE_COLS = [
 
 class RiskPredictor:
     def __init__(self, model_path: Optional[str] = None, norm_path: Optional[str] = None):
-        self.device = torch.device("cpu")
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         if model_path is None:
             # Releases package model artefacts under ml/trained_models; keep the
             # historical models directory as a compatible development fallback.
-            packaged_model = os.path.join(base_dir, "ml", "trained_models", "gridsense_gnn.pt")
-            model_path = packaged_model if os.path.exists(packaged_model) else os.path.join(base_dir, "models", "gridsense_gnn.pt")
+            packaged_model = os.path.join(base_dir, "ml", "trained_models", "gridsense_gnn.npz")
+            model_path = packaged_model if os.path.exists(packaged_model) else os.path.join(base_dir, "models", "gridsense_gnn.npz")
         if norm_path is None:
             packaged_norm = os.path.join(base_dir, "ml", "trained_models", "feature_norm.json")
             norm_path = packaged_norm if os.path.exists(packaged_norm) else os.path.join(base_dir, "models", "feature_norm.json")
 
         self.in_channels = len(FEATURE_COLS)
-        self.model = GridSenseGNN(
-            in_channels=self.in_channels,
-            hidden_channels=64,
-            edge_dim=3,
-            heads=4,
-            dropout=0.0
-        )
+        self.model: Optional[NumpyGridSenseGNN] = None
+        self.weights_loaded = False
 
         self.feat_mean = np.zeros(self.in_channels)
         self.feat_std = np.ones(self.in_channels)
@@ -53,15 +51,13 @@ class RiskPredictor:
 
         if os.path.exists(model_path):
             try:
-                state = torch.load(model_path, map_location=self.device, weights_only=False)
-                self.model.load_state_dict(state)
+                self.model = NumpyGridSenseGNN.load(model_path, in_channels=self.in_channels, heads=4)
+                self.weights_loaded = True
                 print(f"Loaded trained GNN weights from {model_path}")
             except Exception as e:
-                print(f"Warning: could not load model weights ({e}). Running initialized model.")
+                print(f"Warning: could not load model weights ({e}).")
         else:
-            print(f"Notice: Model checkpoint {model_path} not found. Running initialized model.")
-        
-        self.model.eval()
+            print(f"Warning: model weights {model_path} not found. Run scripts/export_gnn_numpy.py.")
 
     def predict(self, grid_state: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -100,7 +96,7 @@ class RiskPredictor:
 
         raw_x = np.array(x_list)
         norm_x = (raw_x - self.feat_mean) / self.feat_std
-        x = torch.tensor(norm_x, dtype=torch.float32, device=self.device)
+        x = norm_x.astype(np.float32)
 
         # Edges
         edge_indices = []
@@ -122,16 +118,18 @@ class RiskPredictor:
                 edge_attrs.append(attr)
 
         if edge_indices:
-            edge_index = torch.tensor(edge_indices, dtype=torch.long, device=self.device).t().contiguous()
-            edge_attr = torch.tensor(edge_attrs, dtype=torch.float32, device=self.device)
+            edge_index = np.asarray(edge_indices, dtype=np.int64).T
+            edge_attr = np.asarray(edge_attrs, dtype=np.float32)
         else:
-            edge_index = torch.empty((2, 0), dtype=torch.long, device=self.device)
+            edge_index = np.empty((2, 0), dtype=np.int64)
             edge_attr = None
 
-        with torch.no_grad():
-            out = self.model(x, edge_index, edge_attr)
-            raw_probs = out["risk_prob"].cpu().numpy()
-            raw_times = out["time_to_critical"].cpu().numpy()
+        if self.model is None:
+            raise RuntimeError("GNN weights are not loaded; run scripts/export_gnn_numpy.py")
+
+        out = self.model(x, edge_index, edge_attr)
+        raw_probs = out["risk_prob"]
+        raw_times = out["time_to_critical"]
 
         node_risks = {}
         time_to_crit = {}

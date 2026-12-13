@@ -5,4 +5,4 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
-    plan: free  # backend uses ~350 MB RAM, fits the 512 MB free tier
+    plan: free  # NumPy-only API (no PyTorch) keeps RAM well under the 512 MB free tier

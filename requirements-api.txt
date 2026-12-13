@@ -1,0 +1,30 @@
+# GridSense API runtime dependencies (what the Docker image installs).
+# No PyTorch here: the API runs the GNN in NumPy (backend/ml/models/gnn_numpy.py),
+# which keeps it inside Render's 512 MB free-plan memory limit.
+# For local development, training and tests use requirements.txt instead.
+
+# ── Backend ──────────────────────────────────────────────────
+fastapi>=0.115.0
+uvicorn[standard]>=0.34.0
+pydantic>=2.0
+
+# ── Simulation ───────────────────────────────────────────────
+pandapower>=2.14.0
+networkx>=3.3
+
+# ── ML ───────────────────────────────────────────────────────
+numpy>=1.26
+# Pinned to the version that saved the maintenance .pkl models. Unpickling
+# them with a different scikit-learn version is unsupported and can break or
+# silently change predictions.
+scikit-learn==1.9.0
+
+# ── Predictive maintenance ───────────────────────────────────
+# Loads the NASA-RUL / Azure-anomaly / cascade-fault .pkl models and
+# subscribes to the plant telemetry MQTT feed.
+paho-mqtt>=2.1.0
+xgboost>=2.0.0
+joblib>=1.3.0
+
+# ── Utilities ────────────────────────────────────────────────
+pandas>=2.2

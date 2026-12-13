@@ -32,7 +32,7 @@
 [![Recall](https://img.shields.io/badge/Recall-85.9%25-06B6D4?style=flat-square)](#-the-model)
 [![Uncertainty](https://img.shields.io/badge/Uncertainty-90%25_split--conformal-0B2530?style=flat-square)](#-how-it-works)
 [![Physics](https://img.shields.io/badge/Physics-Kirchhoff_·_thermal_·_voltage-0B2530?style=flat-square)](#-how-it-works)
-[![Tests](https://img.shields.io/badge/pytest-31_tests-16A34A?style=flat-square&logo=pytest&logoColor=white)](#-testing)
+[![Tests](https://img.shields.io/badge/pytest-33_tests-16A34A?style=flat-square&logo=pytest&logoColor=white)](#-testing)
 [![Deploy](https://img.shields.io/badge/Deploy-Vercel_+_Render-000000?style=flat-square&logo=vercel&logoColor=white)](#-deployment)
 
 <br/>
@@ -61,7 +61,7 @@
 
 <div align="center">
 
-| 🗺️ **22,753** | 🔌 **23,337** | 🌪️ **5,000** | 🎯 **0.9887** | 🧠 **6** | 🔗 **32** | ✅ **31** |
+| 🗺️ **22,753** | 🔌 **23,337** | 🌪️ **5,000** | 🎯 **0.9887** | 🧠 **6** | 🔗 **32** | ✅ **33** |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Grid assets mapped across India | Transmission lines, 33 kV to 765 kV | Simulated cascade scenarios | ROC-AUC on held-out scenarios | Trained models (1 GNN + 5 maintenance) | API endpoints | Backend tests |
 
@@ -410,7 +410,7 @@ The browser only ever talks to one origin: Vercel rewrites `/api/*` to the FastA
 | 🎨 **UI** | Next.js 16.3, React 19, Tailwind CSS v4, Framer Motion, Lucide | 13 pages, mega-menu navigation, light and dark themes |
 | 🗺️ **Visuals** | three.js / React Three Fiber, Leaflet, d3-geo, Chart.js | 3D twin, GIS map, India outline, charts |
 | 🔌 **API** | FastAPI, Pydantic v2, Uvicorn | 32 endpoints, validation, Swagger at `/docs` |
-| 🧠 **ML** | PyTorch (hand-written GAT), scikit-learn, XGBoost | Risk, time-to-critical, maintenance models |
+| 🧠 **ML** | PyTorch for training, NumPy for serving, scikit-learn, XGBoost | Risk, time-to-critical, maintenance models |
 | ⚖️ **Physics** | pandapower | AC power flow, cascade tripping, feasibility checks |
 | 📡 **Streaming** | paho-mqtt (server), mqtt.js (browser) | Live plant telemetry |
 | ☁️ **Hosting** | Vercel (frontend), Render free plan via Docker (API) | Auto-deploy from `main` |
@@ -441,7 +441,7 @@ npm run dev -- --port 3000                          # → http://localhost:3000
 > [!TIP]
 > One command does both: `./run_project.sh` on macOS / Linux, `start_gridsense.bat` or `start_gridsense.ps1` on Windows.
 
-The trained model is already in the repo at `backend/ml/trained_models/gridsense_gnn.pt`, so you do not need to train anything. To retrain it, run `python scripts/train.py`.
+The trained model is already in the repo, so you do not need to train anything. It is trained in PyTorch (`gridsense_gnn.pt`) and served in plain NumPy (`gridsense_gnn.npz`), so the API runs without PyTorch. To retrain, run `python scripts/train.py`, then `python scripts/export_gnn_numpy.py` to refresh the NumPy weights.
 
 ### Where to go first
 
@@ -480,7 +480,7 @@ To stream plant telemetry into the maintenance module locally, run `python scrip
 
 | Part | Host | How |
 |:---|:---|:---|
-| **API** | Render (free) | New → Blueprint → this repo. [`render.yaml`](render.yaml) builds the [`Dockerfile`](Dockerfile) (CPU-only PyTorch, about 350 MB RAM) and health-checks `/api/health`. Hugging Face Spaces, Railway and Fly.io also work. |
+| **API** | Render (free) | New → Blueprint → this repo. [`render.yaml`](render.yaml) builds the [`Dockerfile`](Dockerfile) (no PyTorch at runtime: about 200 MB idle, 280 MB under load) and health-checks `/api/health`. Hugging Face Spaces, Railway and Fly.io also work. |
 | **Frontend** | Vercel | Import the repo with `frontend/` as the root. Set `BACKEND_URL` to your API, then redeploy: the proxy target is read at build time. |
 
 </div>
@@ -661,7 +661,7 @@ GRIDSENSE/
 ## ✦ Testing
 
 ```bash
-MQTT_ENABLED=0 python -m pytest backend/tests -v    # 31 tests, fully offline
+MQTT_ENABLED=0 python -m pytest backend/tests -v    # 33 tests, fully offline
 cd frontend && npm run lint && npm run build         # frontend checks
 ```
 
@@ -672,7 +672,7 @@ cd frontend && npm run lint && npm run build         # frontend checks
 | `test_api_endpoints.py` · `test_api.py` | 15 | Health, grid, scenarios, simulate, predict, intervention, custom CSV, model info |
 | `test_maintenance.py` | 7 | Model loading, RUL, anomaly, full prediction, no route shadowing |
 | `test_india_grid.py` | 4 | National grid loader, verified substations, India cascade and what-if |
-| `test_model.py` | 2 | GAT forward pass and the risk predictor |
+| `test_model.py` | 4 | GAT forward pass, risk predictor, NumPy output matches PyTorch |
 | `test_simulation.py` | 2 | IEEE 24-bus loader and cascade simulator |
 | `test_causal.py` | 1 | Root-cause ranking |
 
